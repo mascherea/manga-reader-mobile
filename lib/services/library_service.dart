@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +19,30 @@ class LibraryService {
   static final _numberRegex = RegExp(r'(\d+(?:\.\d+)?)');
   static const _customPathKey = 'custom_library_path';
   static const androidPublicRoot = '/storage/emulated/0/MangaReader/library';
+  static const _mediaChannel = MethodChannel('com.mascherea.manga_reader_mobile/media');
+
+  /// Create a `.nomedia` file inside [dir] so Android Gallery/MediaStore ignores manga images.
+  static Future<void> ensureNoMedia(Directory dir) async {
+    try {
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      final noMedia = File('${dir.path}${Platform.pathSeparator}.nomedia');
+      final createdNow = !await noMedia.exists();
+      if (createdNow) {
+        await noMedia.create();
+      }
+      if (Platform.isAndroid && createdNow) {
+        try {
+          await _mediaChannel.invokeMethod('scanPath', {'path': noMedia.path});
+        } catch (_) {
+          // Ignore when running outside Android or in unit tests
+        }
+      }
+    } catch (_) {
+      // Ignore filesystem errors on restricted folders
+    }
+  }
 
   /// Check whether public external storage access is granted on Android.
   static Future<bool> hasPublicStorageAccess() async {
@@ -51,9 +76,7 @@ class LibraryService {
     if (custom != null && custom.trim().isNotEmpty) {
       final dir = Directory(custom.trim());
       try {
-        if (!await dir.exists()) {
-          await dir.create(recursive: true);
-        }
+        await ensureNoMedia(dir);
         return dir;
       } catch (_) {
         // Fall through to defaults if custom path is inaccessible
@@ -63,9 +86,7 @@ class LibraryService {
     if (Platform.isAndroid && await hasPublicStorageAccess()) {
       final publicDir = Directory(androidPublicRoot);
       try {
-        if (!await publicDir.exists()) {
-          await publicDir.create(recursive: true);
-        }
+        await ensureNoMedia(publicDir);
         return publicDir;
       } catch (_) {
         // Fall through to app-specific external storage
@@ -76,18 +97,14 @@ class LibraryService {
       final extDir = await getExternalStorageDirectory();
       if (extDir != null) {
         final libDir = Directory('${extDir.path}/library');
-        if (!await libDir.exists()) {
-          await libDir.create(recursive: true);
-        }
+        await ensureNoMedia(libDir);
         return libDir;
       }
     }
 
     final appDir = await getApplicationDocumentsDirectory();
     final libDir = Directory('${appDir.path}/library');
-    if (!await libDir.exists()) {
-      await libDir.create(recursive: true);
-    }
+    await ensureNoMedia(libDir);
     return libDir;
   }
 
@@ -104,6 +121,7 @@ class LibraryService {
   /// Scan the library folder for manga series.
   static Future<List<MangaEntry>> scanLibrary(Directory libraryDir) async {
     if (!await libraryDir.exists()) return [];
+    await ensureNoMedia(libraryDir);
 
     final entries = <MangaEntry>[];
     await for (final entity in libraryDir.list()) {

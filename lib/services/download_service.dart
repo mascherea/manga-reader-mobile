@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as html_parser;
+import 'library_service.dart';
 
 /// Service to discover chapters and download manga panels from websites.
 class DownloadService {
@@ -222,9 +223,8 @@ class DownloadService {
       return 0;
     }
 
-    if (!await outputDir.exists()) {
-      await outputDir.create(recursive: true);
-    }
+    await LibraryService.ensureNoMedia(outputDir.parent);
+    await LibraryService.ensureNoMedia(outputDir);
 
     var completedChapters = 0;
 
