@@ -18,24 +18,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Directory? _libraryDir;
   List<MangaEntry> _mangas = [];
   bool _loading = true;
-  bool _needsPublicStoragePrompt = false;
 
   @override
   void initState() {
     super.initState();
-    _initLibrary();
-  }
-
-  Future<void> _initLibrary() async {
-    setState(() => _loading = true);
-    if (Platform.isAndroid) {
-      final hasAccess = await LibraryService.hasPublicStorageAccess();
-      if (!hasAccess) {
-        await LibraryService.requestPublicStorageAccess();
-      }
-      _needsPublicStoragePrompt = !(await LibraryService.hasPublicStorageAccess());
-    }
-    await _refreshLibrary();
+    _refreshLibrary();
   }
 
   Future<void> _refreshLibrary() async {
@@ -48,20 +35,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _mangas = entries;
       _loading = false;
     });
-  }
-
-  Future<void> _grantPublicStorage() async {
-    final granted = await LibraryService.requestPublicStorageAccess();
-    if (!mounted) return;
-    setState(() => _needsPublicStoragePrompt = !granted);
-    await _refreshLibrary();
-    if (!granted && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Allow "All files access" in settings so folders appear in Internal Storage/MangaReader/library'),
-        ),
-      );
-    }
   }
 
   Future<void> _openDownload() async {
@@ -241,7 +214,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               controller: controller,
               decoration: const InputDecoration(
                 labelText: 'Folder Path',
-                hintText: LibraryService.androidPublicRoot,
+                hintText: 'Leave empty for default (app-private)',
               ),
             ),
           ],
@@ -298,28 +271,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       body: Column(
         children: [
-          if (_needsPublicStoragePrompt)
-            Container(
-              width: double.infinity,
-              color: AppTheme.bgCard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.folder_shared, color: AppTheme.accent, size: 20),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Grant file access so manga folders save to Internal Storage/MangaReader/library',
-                      style: TextStyle(fontSize: 12, color: AppTheme.fg),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _grantPublicStorage,
-                    child: const Text('Allow'),
-                  ),
-                ],
-              ),
-            ),
           if (_libraryDir != null)
             Container(
               width: double.infinity,

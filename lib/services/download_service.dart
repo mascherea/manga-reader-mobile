@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as html_parser;
-import 'library_service.dart';
 
 /// Service to discover chapters and download manga panels from websites.
 class DownloadService {
@@ -223,8 +222,9 @@ class DownloadService {
       return 0;
     }
 
-    await LibraryService.ensureNoMedia(outputDir.parent);
-    await LibraryService.ensureNoMedia(outputDir);
+    if (!await outputDir.exists()) {
+      await outputDir.create(recursive: true);
+    }
 
     var completedChapters = 0;
 
@@ -237,7 +237,9 @@ class DownloadService {
       final ch = chapters[idx];
       final panelUrls = await extractPanelUrls(ch.url);
       final chDir = Directory('${outputDir.path}${Platform.pathSeparator}${ch.folderName}');
-      await LibraryService.ensureNoMedia(chDir);
+      if (!await chDir.exists()) {
+        await chDir.create(recursive: true);
+      }
 
       final width = panelUrls.length.toString().length.clamp(3, 10);
       var downloaded = 0;
@@ -251,7 +253,8 @@ class DownloadService {
 
         for (var pIdx = offset; pIdx < endBatch; pIdx++) {
           final pUrl = panelUrls[pIdx];
-          final fileName = '${(pIdx + 1).toString().padLeft(width, '0')}${LibraryService.hiddenExtension}';
+          final ext = panelExtension(pUrl);
+          final fileName = '${(pIdx + 1).toString().padLeft(width, '0')}$ext';
           final dest = File('${chDir.path}${Platform.pathSeparator}$fileName');
 
           batchFutures.add(
