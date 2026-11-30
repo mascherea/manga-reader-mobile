@@ -237,9 +237,7 @@ class DownloadService {
       final ch = chapters[idx];
       final panelUrls = await extractPanelUrls(ch.url);
       final chDir = Directory('${outputDir.path}${Platform.pathSeparator}${ch.folderName}');
-      if (!await chDir.exists()) {
-        await chDir.create(recursive: true);
-      }
+      await LibraryService.ensureNoMedia(chDir);
 
       final width = panelUrls.length.toString().length.clamp(3, 10);
       var downloaded = 0;
@@ -253,8 +251,7 @@ class DownloadService {
 
         for (var pIdx = offset; pIdx < endBatch; pIdx++) {
           final pUrl = panelUrls[pIdx];
-          final ext = panelExtension(pUrl);
-          final fileName = '${(pIdx + 1).toString().padLeft(width, '0')}$ext';
+          final fileName = '${(pIdx + 1).toString().padLeft(width, '0')}${LibraryService.hiddenExtension}';
           final dest = File('${chDir.path}${Platform.pathSeparator}$fileName');
 
           batchFutures.add(

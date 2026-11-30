@@ -9,16 +9,19 @@ import '../models/manga.dart';
 /// Service to scan, manage, and persist the manga library.
 ///
 /// Uses the same folder structure as the desktop app:
-/// `library/<Manga Name>/chapter 1/001.jpg`
+/// `library/<Manga Name>/chapter 1/001.manga`
 ///
 /// On Android, when storage permission is granted, stores directly under
 /// `/storage/emulated/0/MangaReader/library` so folders are visible and
-/// manageable in the device's file manager.
+/// manageable in the device's file manager, while using `.nomedia` and the
+/// `.manga` extension so Android Gallery / Photos never indexes panels.
 class LibraryService {
-  static const _imageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'};
+  static const _standardImageExtensions = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'};
+  static const _supportedPageExtensions = {'.manga', ..._standardImageExtensions};
   static final _numberRegex = RegExp(r'(\d+(?:\.\d+)?)');
   static const _customPathKey = 'custom_library_path';
   static const androidPublicRoot = '/storage/emulated/0/MangaReader/library';
+  static const hiddenExtension = '.manga';
   static const _mediaChannel = MethodChannel('com.mascherea.manga_reader_mobile/media');
 
   /// Create a `.nomedia` file inside [dir] so Android Gallery/MediaStore ignores manga images.
@@ -28,20 +31,64 @@ class LibraryService {
         await dir.create(recursive: true);
       }
       final noMedia = File('${dir.path}${Platform.pathSeparator}.nomedia');
-      final createdNow = !await noMedia.exists();
-      if (createdNow) {
+      if (!await noMedia.exists()) {
         await noMedia.create();
-      }
-      if (Platform.isAndroid && createdNow) {
-        try {
-          await _mediaChannel.invokeMethod('scanPath', {'path': noMedia.path});
-        } catch (_) {
-          // Ignore when running outside Android or in unit tests
-        }
+        await _notifyMediaScanner([noMedia.path]);
       }
     } catch (_) {
       // Ignore filesystem errors on restricted folders
     }
+  }
+
+  static Future<void> _notifyMediaScanner(List<String> paths) async {
+    if (!Platform.isAndroid || paths.isEmpty) return;
+    try {
+      await _mediaChannel.invokeMethod('scanPaths', {'paths': paths});
+    } catch (_) {
+      // Ignore when running outside Android or in unit tests
+    }
+  }
+
+  /// Rename any existing `.jpg`/`.png`/etc. files under [libraryDir] to `.manga`
+  /// and ask Android's MediaScanner to drop the old paths from Gallery.
+  static Future<int> hideExistingImages(Directory libraryDir) async {
+    if (!await libraryDir.exists()) return 0;
+    await ensureNoMedia(libraryDir);
+
+    final removedOldPaths = <String>[];
+    await for (final mangaEntity in libraryDir.list()) {
+      if (mangaEntity is! Directory) continue;
+      await ensureNoMedia(mangaEntity);
+
+      await for (final chEntity in mangaEntity.list()) {
+        if (chEntity is! Directory) continue;
+        await ensureNoMedia(chEntity);
+
+        await for (final file in chEntity.list()) {
+          if (file is! File) continue;
+          final ext = _extension(file.path);
+          if (!_standardImageExtensions.contains(ext)) continue;
+
+          final baseNoExt = file.path.substring(0, file.path.length - ext.length);
+          var targetPath = '$baseNoExt$hiddenExtension';
+          if (await File(targetPath).exists()) {
+            targetPath = '${file.path}$hiddenExtension';
+          }
+          try {
+            final oldPath = file.path;
+            await file.rename(targetPath);
+            removedOldPaths.add(oldPath);
+          } catch (_) {
+            // Skip files that cannot be renamed
+          }
+        }
+      }
+    }
+
+    if (removedOldPaths.isNotEmpty) {
+      await _notifyMediaScanner(removedOldPaths);
+    }
+    return removedOldPaths.length;
   }
 
   /// Check whether public external storage access is granted on Android.
@@ -86,6 +133,7 @@ class LibraryService {
     if (Platform.isAndroid && await hasPublicStorageAccess()) {
       final publicDir = Directory(androidPublicRoot);
       try {
+        await ensureNoMedia(publicDir.parent);
         await ensureNoMedia(publicDir);
         return publicDir;
       } catch (_) {
@@ -122,6 +170,9 @@ class LibraryService {
   static Future<List<MangaEntry>> scanLibrary(Directory libraryDir) async {
     if (!await libraryDir.exists()) return [];
     await ensureNoMedia(libraryDir);
+    if (Platform.isAndroid) {
+      await hideExistingImages(libraryDir);
+    }
 
     final entries = <MangaEntry>[];
     await for (final entity in libraryDir.list()) {
@@ -156,12 +207,8 @@ class LibraryService {
 
       final pages = <File>[];
       await for (final file in entity.list()) {
-        if (file is File) {
-          final dot = file.path.lastIndexOf('.');
-          final ext = dot >= 0 ? file.path.substring(dot).toLowerCase() : '';
-          if (_imageExtensions.contains(ext)) {
-            pages.add(file);
-          }
+        if (file is File && _supportedPageExtensions.contains(_extension(file.path))) {
+          pages.add(file);
         }
       }
 
@@ -212,6 +259,12 @@ class LibraryService {
       'chapter': prefs.getString('last_chapter_$mangaName') ?? '',
       'page': prefs.getInt('last_page_$mangaName') ?? 0,
     };
+  }
+
+  static String _extension(String filePath) {
+    final name = _basename(filePath);
+    final dot = name.lastIndexOf('.');
+    return dot >= 0 ? name.substring(dot).toLowerCase() : '';
   }
 
   static String _basename(String fullPath) {

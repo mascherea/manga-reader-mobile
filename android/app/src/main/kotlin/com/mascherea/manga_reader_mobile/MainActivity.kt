@@ -12,19 +12,20 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "scanPath") {
-                    val path = call.argument<String>("path")
-                    if (path != null) {
-                        MediaScannerConnection.scanFile(
-                            applicationContext,
-                            arrayOf(path),
-                            null,
-                            null
-                        )
+                when (call.method) {
+                    "scanPaths" -> {
+                        val paths = call.argument<List<String>>("paths")
+                        if (!paths.isNullOrEmpty()) {
+                            MediaScannerConnection.scanFile(
+                                applicationContext,
+                                paths.toTypedArray(),
+                                null,
+                                null
+                            )
+                        }
+                        result.success(null)
                     }
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+                    else -> result.notImplemented()
                 }
             }
     }
