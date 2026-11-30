@@ -1,5 +1,5 @@
 # Manga Reader Mobile
-
+Recomended Download APK Location:manga-reader-mobile\build\app\outputs\apk\release
 Standalone Android/Flutter manga reader & downloader with a self-contained, user-accessible folder structure matching [manga-reader-desktop](https://github.com/Mascherea/manga-reader-desktop).
 
 ## Features
